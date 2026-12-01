@@ -1,0 +1,86 @@
+# sideup 应用定义（Fedora / rpm 系发行版）
+#
+# 用法：首次配置时
+#     mkdir -p ~/.config/sideup && cp /usr/share/sideup/apps.toml.fedora ~/.config/sideup/apps.toml
+# 装 deb 的发行版用同目录下的 apps.toml（deb 版示例）。
+#
+# 每条规则：manager 读本机版本用 rpm，type 决定下载后怎么自检，source 决定版本从哪查。
+#
+# source = "github"  —— 从 GitHub Releases 取版本和 rpm 资产
+# source = "page"    —— 抓厂商下载页的版本号和下载链接
+# source = "static"  —— 下载地址固定，版本从 URL 或 Last-Modified 推断
+
+[settings]
+# GitHub 下载镜像：启动时并发测速，快的先用；下载太慢自动换下一个。
+# 2026-11 在国内实测：gh-proxy.com 最快（0.6~7 MB/s），ghfast.top 次之，ghproxy.net 常只剩个位数 KB/s。
+mirrors = ["https://gh-proxy.com/", "https://ghfast.top/", "https://ghproxy.net/"]
+timeout = 25
+
+# 微信：官网只展示三段版本号（4.1.13），rpm 里的 VERSION 是四段（4.1.13.29），
+# 所以版本号只做粗判，另盯一眼安装包本身有没有变（watch_download）。
+[apps.wechat]
+name = "微信"
+manager = "rpm"
+package = "wechat"
+type = "rpm"
+source = "page"
+page = "https://linux.weixin.qq.com/"
+version_pattern = '>(\d+\.\d+\.\d+(?:\.\d+)?)'
+watch_download = true
+download = "https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.rpm"
+
+# WPS：官网给的文件名是 wps-office-12.1.2.29183.AK.preread.sw.Personal-1-806792.x86_64.rpm，
+# 正则要从里面只取到 rpm VERSION 那一段（12.1.2.29183.AK.preread.sw），多带一段就会永远"有更新"。
+# wpscdn 还有防盗链，下载/HEAD 前必须按 md5(key+路径+时间戳) 算签名。
+[apps.wps]
+name = "WPS Office"
+manager = "rpm"
+package = "wps-office"
+type = "rpm"
+source = "page"
+page = "https://linux.wps.cn/"
+download_pattern = 'https?://[^"\s]*wps-office[^"\s]*\.x86_64\.rpm'
+version_from = "url"
+version_pattern = 'wps-office-([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\.AK\.preread\.sw)'
+sign = '''uri=$(echo "{url}" | sed 's|https\?://[^/]*||'); ts=$(date +%s); k=$(printf '%s' "7f8faaaa468174dc1c9cd62e5f218a5b${uri}${ts}" | md5sum | cut -d' ' -f1); echo "{url}?t=${ts}&k=${k}"'''
+
+# Super Productivity：rpm 资产名里不带版本号，模板原样写，不要写 {version}。
+[apps.superproductivity]
+name = "Super Productivity"
+manager = "rpm"
+package = "superProductivity"
+type = "rpm"
+source = "github"
+repo = "super-productivity/super-productivity"
+tag_prefix = "v"
+asset = "superProductivity-x86_64.rpm"
+
+[apps.gopeed]
+name = "Gopeed"
+manager = "rpm"
+package = "gopeed"
+type = "rpm"
+source = "github"
+repo = "GopeedLab/gopeed"
+tag_prefix = "v"
+asset = "Gopeed-v{version}-linux-amd64.rpm"
+
+[apps.heroic]
+name = "Heroic Games Launcher"
+manager = "rpm"
+package = "heroic"
+type = "rpm"
+source = "github"
+repo = "Heroic-Games-Launcher/HeroicGamesLauncher"
+tag_prefix = "v"
+asset = "Heroic-{version}-linux-x86_64.rpm"
+
+# RustDesk 的 tag 不带 v 前缀，tag_prefix 不要写。
+[apps.rustdesk]
+name = "RustDesk"
+manager = "rpm"
+package = "rustdesk"
+type = "rpm"
+source = "github"
+repo = "rustdesk/rustdesk"
+asset = "rustdesk-{version}-0.x86_64.rpm"

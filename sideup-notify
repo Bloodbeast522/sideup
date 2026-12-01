@@ -1,7 +1,17 @@
 #!/bin/bash
 # sideup-notify：每日检查，有更新就弹桌面通知；无图形会话时打到日志。
 set -u
-out=$(/usr/local/bin/sideup check 2>&1)
+
+# 用 PATH 找 sideup：包内装在 /usr/bin，别再写死 /usr/local/bin（那样 check 根本跑不起来，
+# 输出里只有"没有那个文件或目录"，grep 不到"有更新"，最后静默报"全部已是最新"）。
+SIDEUP=$(command -v sideup || true)
+if [ -z "${SIDEUP:-}" ]; then
+    echo "找不到 sideup 命令，每日检查未执行" >&2
+    exit 1
+fi
+
+out=$("$SIDEUP" check 2>&1)
+rc=$?
 names=$(printf '%s\n' "$out" | grep '有更新' | awk '{print $1}')
 if [ -n "$names" ]; then
     count=$(printf '%s\n' "$names" | grep -c .)
@@ -9,6 +19,10 @@ if [ -n "$names" ]; then
     if ! notify-send -u normal "有 ${count} 个应用可更新" "${msg}。运行 sideup update 更新" 2>/dev/null; then
         echo "可更新：$msg"
     fi
+elif [ "$rc" -ne 0 ] && [ "$rc" -ne 10 ]; then
+    # 检查本身出错（网络、配置、并发锁）时要报出来，不能当成"已最新"
+    echo "检查未成功（返回码 $rc）：$out" >&2
+    exit "$rc"
 else
     echo "全部已是最新"
 fi

@@ -18,8 +18,28 @@ sudo dpkg -i sideup_1.2.4_all.deb
 systemctl --user enable --now sideup-check.timer    # 每日自动检查
 ```
 
-Fedora / openSUSE 用 `sideup-1.2.4-1.noarch.rpm`。
-装完首次运行会从 `/usr/share/sideup/apps.toml` 生成 `~/.config/sideup/apps.toml`。
+Fedora / openSUSE 用 `sideup-1.2.4-1.noarch.rpm`：
+
+```
+curl -LO https://github.com/Bloodbeast522/sideup/releases/latest/download/sideup-1.2.4-1.noarch.rpm
+sudo dnf install ./sideup-1.2.4-1.noarch.rpm
+systemctl --user enable --now sideup-check.timer    # 每日自动检查
+```
+
+装完首次运行会从 `/usr/share/sideup/apps.toml`（deb 版示例）生成 `~/.config/sideup/apps.toml`。
+**rpm 系发行版换成 rpm 版示例**：包里带了一份 `apps.toml.fedora`，六个应用（微信、WPS、
+Super Productivity、Gopeed、Heroic、RustDesk）已按 rpm 包名和资产名调好。
+
+```
+mkdir -p ~/.config/sideup
+cp /usr/share/sideup/apps.toml.fedora ~/.config/sideup/apps.toml
+sideup check
+```
+
+自己写 rpm 规则时注意四处：`manager` 和 `type` 都写 `rpm`；`asset` 模板换成 `.rpm` 资产名；
+WPS 的 `version_pattern` 要取到 rpm 里的四段版本串（示例是
+`wps-office-12.1.2.29183.AK.preread.sw`，多带一段就永远判"有更新"）；微信直链换成
+`WeChatLinux_x86_64.rpm`。
 
 ## 从源码构建
 

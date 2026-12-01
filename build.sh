@@ -42,6 +42,7 @@ install -m644 share/sideup-check.service  "$PKGROOT/usr/lib/systemd/user/"
 install -m644 share/sideup-check.timer    "$PKGROOT/usr/lib/systemd/user/"
 install -m644 README.md                  "$PKGROOT/usr/share/doc/sideup/"
 install -m644 share/apps.toml.example     "$PKGROOT/usr/share/sideup/apps.toml"
+install -m644 share/apps.toml.example.fedora "$PKGROOT/usr/share/sideup/apps.toml.fedora"
 
 sed "s/@VERSION@/$VER/" debian/control.in > "$PKGROOT/DEBIAN/control"
 install -m755 debian/postinst "$PKGROOT/DEBIAN/postinst"

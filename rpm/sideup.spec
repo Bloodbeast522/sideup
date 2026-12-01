@@ -6,7 +6,9 @@ License:        MIT
 BuildArch:      noarch
 Requires:       python3 >= 3.11
 Requires:       curl
-Recommends:     python3-gobject
+# 图形界面 sideup-gui 直接用 PyGObject；只在 Debian 侧写 Recommends 的话，
+# Fedora 默认不装，一启动就是 ImportError。
+Requires:       python3-gobject
 
 %description
 sideup 用一个引擎加若干应用定义，检查、下载、校验并安装那些不在
@@ -36,6 +38,7 @@ install -m644 %{src}/share/sideup-check.service      %{buildroot}/usr/lib/system
 install -m644 %{src}/share/sideup-check.timer        %{buildroot}/usr/lib/systemd/user/
 install -m644 %{src}/README.md                       %{buildroot}/usr/share/doc/sideup/
 install -m644 %{src}/share/apps.toml.example         %{buildroot}/usr/share/sideup/apps.toml
+install -m644 %{src}/share/apps.toml.example.fedora  %{buildroot}/usr/share/sideup/apps.toml.fedora
 
 %post
 for f in sideup sideup-gui sideup-notify wechat-update wps-update joplin-update; do
@@ -57,5 +60,6 @@ fi
 /usr/lib/systemd/user/sideup-check.timer
 /usr/share/doc/sideup/README.md
 /usr/share/sideup/apps.toml
+/usr/share/sideup/apps.toml.fedora
 
 %changelog

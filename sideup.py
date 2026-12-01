@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -19,11 +20,13 @@ import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 CONFIG = Path(os.environ.get("SIDEUP_CONFIG", Path.home() / ".config/sideup/apps.toml"))
 STATE_FILE = Path(os.environ.get("SIDEUP_STATE", Path.home() / ".local/state/sideup/state.json"))
+LOCK_FILE = STATE_FILE.parent / "sideup.lock"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
 
 
@@ -68,6 +71,23 @@ def http_head(url, timeout=20, headers=None):
     req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": UA, **(headers or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return dict(r.headers), r.geturl()
+
+
+@contextmanager
+def single_instance():
+    """同一时间只允许一个 sideup 改状态或装包，避免定时检查和手动更新撞车。"""
+    LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fh = LOCK_FILE.open("w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        sys.exit("另一个 sideup 正在运行（定时检查或手动更新），稍后再试")
+    try:
+        yield
+    finally:
+        fcntl.flock(fh, fcntl.LOCK_UN)
+        fh.close()
 
 
 def load_config():
@@ -143,32 +163,43 @@ def resolve_github(app):
     token = os.environ.get("GITHUB_TOKEN") or app.get("token") or gh_token()
     headers = {"Authorization": f"Bearer {token}"} if token else {}
 
-    version = None
     tag = None
+    data = None
+
+    # 先问 API：api.github.com 在国内可达，一次请求就带回 tag 和资产列表。
+    # github.com/releases/latest 的直连重定向经常拿不到（实测国内 0 字节），只作兜底。
     try:
-        _, final = http_head(f"https://github.com/{repo}/releases/latest", headers=headers)
-        m = re.search(r"/tag/([^/]+)$", final)
-        if m:
-            tag = m.group(1)
-            version = tag[len(prefix):] if prefix and tag.startswith(prefix) else tag.lstrip("v")
+        data = json.loads(http_get(f"https://api.github.com/repos/{repo}/releases/latest",
+                                   timeout=app.get("timeout", 25), headers=headers))
+        tag = data.get("tag_name") or None
     except Exception:
-        pass
+        data = None
 
-    asset = None
-    if version and app.get("asset"):
+    if not tag:
+        try:
+            _, final = http_head(f"https://github.com/{repo}/releases/latest", headers=headers)
+            m = re.search(r"/tag/([^/]+)$", final)
+            if m:
+                tag = m.group(1)
+        except Exception:
+            pass
+
+    if not tag:
+        raise RuntimeError(f"{repo} 取不到最新版本号（API 和 releases 页面都没通）")
+
+    version = tag[len(prefix):] if prefix and tag.startswith(prefix) else tag.lstrip("v")
+
+    # 资产名以配置为准。不能退回去按扩展名挑：同一项目常同时发 deb 和 rpm，
+    # 按扩展名挑会把 rpm 系统上的包下成 .deb（实测踩过）。
+    if app.get("asset"):
         asset = app["asset"].format(version=version)
-        url = f"https://github.com/{repo}/releases/download/{tag}/{asset}"
-        return version, url, asset
+        return version, f"https://github.com/{repo}/releases/download/{tag}/{asset}", asset
 
-    # 回退 API
-    api = f"https://api.github.com/repos/{repo}/releases/latest"
-    data = json.loads(http_get(api, headers=headers))
-    tag = data.get("tag_name", "")
-    version = version or (tag[len(prefix):] if prefix and tag.startswith(prefix) else tag.lstrip("v"))
-    pattern = re.compile(app.get("asset_regex", r"\.(deb|rpm)$"))
-    for a in data.get("assets", []):
-        if pattern.search(a["name"]):
-            return version, a["browser_download_url"], a["name"]
+    if data:
+        pattern = re.compile(app.get("asset_regex", r"\.(deb|rpm)$"))
+        for a in data.get("assets", []):
+            if pattern.search(a["name"]):
+                return version, a["browser_download_url"], a["name"]
     raise RuntimeError(f"{repo} 最新版里没有匹配的安装包")
 
 
@@ -311,7 +342,9 @@ def verify_package(path, app):
         if proc.returncode != 0:
             return False
     elif kind == "rpm":
-        if run(["rpm", "-K", str(path)]).returncode != 0:
+        # 厂商包和 GitHub 包一般不导入签名，rpm -K 会因 SIGNATURES 未校验返回非 0，
+        # 只校验摘要即可，否则所有源都会被判"这个源不行"。
+        if run(["rpm", "-K", "--nosignature", str(path)]).returncode != 0:
             return False
     want = app.get("sha256")
     if want:
@@ -327,7 +360,11 @@ def install_file(path, app):
     if mgr == "dpkg":
         cmd = ["dpkg", "-i", str(path)]
     elif mgr == "rpm":
-        cmd = ["rpm", "-Uvh", str(path)]
+        # dnf 会做依赖解析、事务回滚，也能顺带走仓库补依赖；没有 dnf 才退回 rpm -Uvh
+        if shutil.which("dnf"):
+            cmd = ["dnf", "-y", "install", str(path)]
+        else:
+            cmd = ["rpm", "-Uvh", str(path)]
     else:
         raise RuntimeError(f"不支持安装 {mgr}")
 
@@ -797,7 +834,11 @@ def main():
         CONFIG = Path(args.config)
     settings = load_config()
     if args.cmd in ("update", "add") and not shutil.which("aria2c"):
-        print("提示：未安装 aria2c，下载会退化为单线程。sudo apt install aria2", file=sys.stderr)
+        how = "sudo dnf install aria2" if shutil.which("dnf") else "sudo apt install aria2"
+        print(f"提示：未安装 aria2c，下载会退化为单线程。{how}", file=sys.stderr)
+    if args.cmd in ("check", "update", "add"):
+        with single_instance():
+            sys.exit(args.func(settings, args))
     sys.exit(args.func(settings, args))
 
 

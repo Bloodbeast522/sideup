@@ -527,6 +527,9 @@ def cmd_autoupdate(settings, args):
         notify(f"已自动更新 {len(did)} 个应用", "；".join(did))
     if left:
         log(f"待装：{'、'.join(left)}。系统空闲后会自动安装")
+    if not did and not left:
+        # 无事可做也要留一行，否则 journalctl 里看不到这轮跑过没有
+        log("检查完成：没有需要安装的更新")
     return rc
 
 

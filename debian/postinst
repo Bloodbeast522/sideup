@@ -1,0 +1,34 @@
+#!/bin/sh
+set -e
+
+# 清理早期手工安装的副本，避免 /usr/local/bin 遮蔽包内 /usr/bin 版本
+for f in sideup sideup-gui sideup-notify wechat-update wps-update joplin-update; do
+    [ -e "/usr/local/bin/$f" ] && rm -f "/usr/local/bin/$f"
+done
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications || true
+fi
+
+# 旧版本的用户级 unit 写的是 /usr/local/bin/sideup-notify，脚本被上面的循环删掉后
+# 每日检查会静默 203/EXEC。这里就地修正已存在的用户副本，避免装着包却不干活。
+for u in /home/*/.config/systemd/user/sideup-check.service; do
+    [ -f "$u" ] || continue
+    if grep -q '^ExecStart=/usr/local/bin/sideup-notify' "$u"; then
+        sed -i 's|^ExecStart=/usr/local/bin/sideup-notify|ExecStart=/usr/bin/sideup-notify|' "$u"
+        uid=$(stat -c %u "$u")
+        name=$(getent passwd "$uid" | cut -d: -f1)
+        su -s /bin/sh "$name" -c 'systemctl --user daemon-reload' >/dev/null 2>&1 || true
+    fi
+done
+
+cat <<'EOF'
+sideup 已安装。
+
+  图形界面：应用菜单里搜“sideup 更新器”，或运行 sideup-gui
+  命令行：  sideup list | sideup check | sideup update
+
+  首次运行会从 /usr/share/sideup/apps.toml 生成 ~/.config/sideup/apps.toml
+  启用每日检查（当前用户）：systemctl --user enable --now sideup-check.timer
+EOF
+exit 0

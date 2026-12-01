@@ -1,0 +1,9 @@
+#!/bin/bash
+# 兼容旧命令；实际逻辑在 sideup，参数原样透传。
+set -u
+key="wps"
+if [ "${1:-}" = "--check" ]; then
+    shift
+    exec sideup update "$key" --dry-run "$@"
+fi
+exec sideup update "$key" --yes "$@"

@@ -1,0 +1,45 @@
+# sideup 应用定义
+# 每个 [apps.xxx] 是一条应用规则，引擎按 source 决定怎么查版本、怎么下载。
+#
+# source = "github"  —— 从 GitHub Releases 取版本和 deb 资产
+# source = "page"    —— 抓厂商下载页的版本号和下载链接
+# source = "static"  —— 下载地址固定，版本从 URL 或 Last-Modified 推断
+
+[settings]
+# GitHub 下载镜像：启动时并发测速，快的先用；下载太慢自动换下一个。
+mirrors = ["https://gh-proxy.com/", "https://ghfast.top/", "https://ghproxy.net/"]
+timeout = 25
+
+[apps.wechat]
+name = "微信"
+manager = "dpkg"
+package = "wechat"
+type = "deb"
+source = "page"
+page = "https://linux.weixin.qq.com/"
+version_pattern = '>(\d+\.\d+\.\d+(?:\.\d+)?)'
+watch_download = true   # 官网只展示三段版本号，再盯一眼安装包有没有变
+download = "https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb"
+
+[apps.wps]
+name = "WPS Office"
+manager = "dpkg"
+package = "wps-office"
+type = "deb"
+source = "page"
+page = "https://www.wps.cn/product/wpslinux"
+download_pattern = 'https?://[^"]*wps-office[^"]*_amd64\.deb'
+version_from = "url"
+version_pattern = 'wps-office_([0-9]+(?:\.[0-9]+)+)'
+# wpscdn 防盗链签名：md5(固定key + 路径 + 时间戳)
+sign = '''uri=$(echo "{url}" | sed 's|https\?://[^/]*||'); ts=$(date +%s); k=$(printf '%s' "7f8faaaa468174dc1c9cd62e5f218a5b${uri}${ts}" | md5sum | cut -d' ' -f1); echo "{url}?t=${ts}&k=${k}"'''
+
+[apps.joplin]
+name = "Joplin"
+manager = "dpkg"
+package = "joplin"
+type = "deb"
+source = "github"
+repo = "laurent22/joplin"
+tag_prefix = "v"
+asset = "Joplin-{version}.deb"

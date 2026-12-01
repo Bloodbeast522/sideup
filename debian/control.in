@@ -1,0 +1,13 @@
+Package: sideup
+Version: @VERSION@
+Section: admin
+Priority: optional
+Architecture: all
+Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-3.0, curl, dpkg
+Recommends: aria2
+Maintainer: jimwong <jimwong@localhost>
+Installed-Size: 120
+Description: 更新官方源之外的 deb/rpm 软件
+ sideup 用一个引擎加若干应用定义,检查、下载、校验并安装那些
+ 不在 apt/flatpak 源里的 deb/rpm 包(如微信、WPS、Joplin)。
+ 提供命令行 sideup 与图形界面 sideup-gui。

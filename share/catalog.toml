@@ -1,0 +1,80 @@
+# sideup 内置软件目录：搜索时先查这里，命中就能直接抓下载链接。
+# kind = "github" 走 GitHub Releases；kind = "page" 抓官网下载页。
+
+[[items]]
+name = "微信"
+package = "wechat"
+kind = "page"
+url = "https://linux.weixin.qq.com/"
+
+[[items]]
+name = "WPS Office"
+package = "wps-office"
+kind = "page"
+url = "https://www.wps.cn/product/wpslinux"
+
+[[items]]
+name = "QQ"
+package = "linuxqq"
+kind = "page"
+url = "https://im.qq.com/linuxqq/index.shtml"
+
+[[items]]
+name = "飞书"
+package = "bytedance-feishu"
+kind = "page"
+url = "https://www.feishu.cn/download"
+
+[[items]]
+name = "钉钉"
+package = "com.alibabainc.dingtalk"
+kind = "page"
+url = "https://www.dingtalk.com/download"
+
+[[items]]
+name = "Chrome"
+package = "google-chrome-stable"
+kind = "page"
+url = "https://www.google.com/chrome/"
+
+[[items]]
+name = "Edge"
+package = "microsoft-edge-stable"
+kind = "page"
+url = "https://www.microsoft.com/edge"
+
+[[items]]
+name = "Joplin"
+package = "joplin"
+kind = "github"
+github = "laurent22/joplin"
+
+[[items]]
+name = "Obsidian"
+package = "obsidian"
+kind = "github"
+github = "obsidianmd/obsidian-releases"
+
+[[items]]
+name = "RustDesk"
+package = "rustdesk"
+kind = "github"
+github = "rustdesk/rustdesk"
+
+[[items]]
+name = "Motrix"
+package = "motrix"
+kind = "github"
+github = "agalwood/Motrix"
+
+[[items]]
+name = "DBeaver"
+package = "dbeaver-ce"
+kind = "github"
+github = "dbeaver/dbeaver"
+
+[[items]]
+name = "balenaEtcher"
+package = "balena-etcher"
+kind = "github"
+github = "balena-io/etcher"

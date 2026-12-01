@@ -1,0 +1,15 @@
+#!/bin/bash
+# sideup-notify：每日检查，有更新就弹桌面通知；无图形会话时打到日志。
+set -u
+out=$(/usr/local/bin/sideup check 2>&1)
+names=$(printf '%s\n' "$out" | grep '有更新' | awk '{print $1}')
+if [ -n "$names" ]; then
+    count=$(printf '%s\n' "$names" | grep -c .)
+    msg=$(printf '%s\n' "$names" | paste -sd '、' -)
+    if ! notify-send -u normal "有 ${count} 个应用可更新" "${msg}。运行 sideup update 更新" 2>/dev/null; then
+        echo "可更新：$msg"
+    fi
+else
+    echo "全部已是最新"
+fi
+exit 0

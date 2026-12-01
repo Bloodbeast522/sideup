@@ -1,0 +1,46 @@
+#!/bin/bash
+# 构建 sideup 的 deb 和 rpm 包
+set -euo pipefail
+cd "$(dirname "$0")"
+
+VER="${VER:-1.2.2}"
+REL="${REL:-1}"
+PKGROOT=build/stage
+
+echo "== 清理 =="
+rm -rf build dist
+mkdir -p "$PKGROOT"/{DEBIAN,usr/bin,usr/share/applications,usr/lib/systemd/user,usr/share/doc/sideup,usr/share/sideup} dist
+
+echo "== 组装文件 =="
+install -m755 sideup.py      "$PKGROOT/usr/bin/sideup"
+install -m755 sideup-gui.py  "$PKGROOT/usr/bin/sideup-gui"
+install -m755 sideup-notify  "$PKGROOT/usr/bin/sideup-notify"
+for w in wechat-update wps-update joplin-update; do
+    install -m755 "wrappers/$w" "$PKGROOT/usr/bin/$w"
+done
+install -m644 share/sideup.desktop        "$PKGROOT/usr/share/applications/"
+install -m644 share/sideup-check.service  "$PKGROOT/usr/lib/systemd/user/"
+install -m644 share/sideup-check.timer    "$PKGROOT/usr/lib/systemd/user/"
+install -m644 README.md                  "$PKGROOT/usr/share/doc/sideup/"
+install -m644 share/apps.toml.example     "$PKGROOT/usr/share/sideup/apps.toml"
+
+sed "s/@VERSION@/$VER/" debian/control.in > "$PKGROOT/DEBIAN/control"
+install -m755 debian/postinst "$PKGROOT/DEBIAN/postinst"
+echo "/usr/share/sideup/apps.toml" > "$PKGROOT/DEBIAN/conffiles" || true
+
+echo "== 构建 deb =="
+dpkg-deb --build --root-owner-group "$PKGROOT" "dist/sideup_${VER}_all.deb"
+dpkg-deb --info "dist/sideup_${VER}_all.deb" 2>/dev/null | head -12 || true
+
+if command -v rpmbuild >/dev/null 2>&1; then
+    echo "== 构建 rpm =="
+    rpmbuild -bb --define "_topdir $PWD/build/rpm" \
+             --define "ver $VER" --define "src $PWD" rpm/sideup.spec >/tmp/sideup-rpm.log 2>&1 \
+        || { echo "rpm 构建失败，日志：/tmp/sideup-rpm.log"; tail -20 /tmp/sideup-rpm.log; exit 1; }
+    cp build/rpm/RPMS/noarch/*.rpm dist/
+else
+    echo "跳过 rpm：未安装 rpmbuild（sudo apt install rpm）"
+fi
+
+echo "== 产物 =="
+ls -lh dist/

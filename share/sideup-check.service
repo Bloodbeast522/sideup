@@ -1,0 +1,6 @@
+[Unit]
+Description=sideup 每日检查官方源之外的包更新
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sideup-notify

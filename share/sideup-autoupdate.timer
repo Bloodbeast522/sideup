@@ -1,0 +1,10 @@
+[Unit]
+Description=每 30 分钟检查一次，系统空闲时自动安装更新
+
+[Timer]
+OnCalendar=*:0/30
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

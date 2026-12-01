@@ -193,6 +193,42 @@ journalctl --user -u sideup-check.service -n 20
 
 停用:`systemctl --user disable --now sideup-check.timer`
 
+## 无人值守自动更新
+
+不想每次自己点 `sideup update`，就开这个定时器：
+
+```
+systemctl --user enable --now sideup-autoupdate.timer
+```
+
+它每 30 分钟跑一次 `sideup autoupdate`，规矩是：
+
+- 系统闲着才装：用户离开 ≥5 分钟，或 1 分钟负载低于 0.4
+- 有人用就挂起，等下一轮；挂起超过 3 天，就在低负载时强装
+- 负载高于 1.5 一律不装
+- 装完弹一条桌面通知，过程写进 `journalctl --user -u sideup-autoupdate`
+
+门槛可以在 `~/.config/sideup/apps.toml` 的 `[settings]` 里调：
+
+```toml
+[settings]
+idle_min_seconds = 300    # 离开多久算空闲
+load_busy = 1.5           # 负载高于此值一律不装
+load_quiet = 0.4          # 负载低于此值，即使人在也装
+pending_force_days = 3    # 挂起多少天后在低负载时强装
+```
+
+某个应用不想自动装，在它那一节加 `auto_install = false`，它只参与 `sideup check` 的通知。
+
+装包要动系统，所以无人值守的前提是这个用户免密 sudo（`sudo -n true` 能过）。
+过不了就只下载不安装，日志里写清楚原因，也不会弹授权框卡在那里。
+
+先看它会装什么、不真装：
+
+```
+sideup autoupdate --dry-run
+```
+
 ## 安全边界
 
 - 下载后一律做结构自检(deb 用 `dpkg-deb` 解包,坏包不装)

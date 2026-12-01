@@ -36,6 +36,8 @@ install -m755 %{src}/wrappers/joplin-update %{buildroot}/usr/bin/joplin-update
 install -m644 %{src}/share/sideup.desktop            %{buildroot}/usr/share/applications/
 install -m644 %{src}/share/sideup-check.service      %{buildroot}/usr/lib/systemd/user/
 install -m644 %{src}/share/sideup-check.timer        %{buildroot}/usr/lib/systemd/user/
+install -m644 %{src}/share/sideup-autoupdate.service %{buildroot}/usr/lib/systemd/user/
+install -m644 %{src}/share/sideup-autoupdate.timer   %{buildroot}/usr/lib/systemd/user/
 install -m644 %{src}/README.md                       %{buildroot}/usr/share/doc/sideup/
 install -m644 %{src}/share/apps.toml.example         %{buildroot}/usr/share/sideup/apps.toml
 install -m644 %{src}/share/apps.toml.example.fedora  %{buildroot}/usr/share/sideup/apps.toml.fedora
@@ -58,6 +60,8 @@ fi
 /usr/share/applications/sideup.desktop
 /usr/lib/systemd/user/sideup-check.service
 /usr/lib/systemd/user/sideup-check.timer
+/usr/lib/systemd/user/sideup-autoupdate.service
+/usr/lib/systemd/user/sideup-autoupdate.timer
 /usr/share/doc/sideup/README.md
 /usr/share/sideup/apps.toml
 /usr/share/sideup/apps.toml.fedora

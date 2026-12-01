@@ -11,6 +11,7 @@ import fcntl
 import hashlib
 import json
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -355,7 +356,7 @@ def verify_package(path, app):
     return True
 
 
-def install_file(path, app):
+def install_file(path, app, allow_pkexec=True):
     mgr = app.get("manager", "dpkg")
     if mgr == "dpkg":
         cmd = ["dpkg", "-i", str(path)]
@@ -372,7 +373,7 @@ def install_file(path, app):
         return run(cmd, timeout=300).returncode == 0
     if run(["sudo", "-n", "true"]).returncode == 0:
         r = run(["sudo", "-n"] + cmd, timeout=300)
-    elif shutil.which("pkexec") and os.environ.get("DISPLAY"):
+    elif allow_pkexec and shutil.which("pkexec") and os.environ.get("DISPLAY"):
         r = run(["pkexec"] + cmd, timeout=300)
     else:
         print("   需要管理员权限，请手动执行：sudo " + " ".join(cmd))
@@ -381,6 +382,152 @@ def install_file(path, app):
         run(["sudo", "-n", "apt-get", "-y", "-f", "install"], timeout=300)
         r = run(["sudo", "-n"] + cmd, timeout=300)
     return r.returncode == 0
+
+
+# ---------- 无人值守 ----------
+def log(msg):
+    """带时间戳打一行，systemd 收进 journal；手动跑也看得出先后顺序。"""
+    print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  {msg}", flush=True)
+
+
+def notify(summary, body=""):
+    if not shutil.which("notify-send"):
+        return
+    try:
+        run(["notify-send", "-a", "sideup", "-u", "normal", summary, body], timeout=10)
+    except Exception:
+        pass
+
+
+def user_idle_seconds():
+    """用户离开多久（秒）。取 loginctl 的 IdleHint；取不到就当人在电脑前。"""
+    try:
+        user = pwd.getpwuid(os.getuid()).pw_name
+    except Exception:
+        return 0
+    p = run(["loginctl", "show-user", user, "--value",
+             "-p", "IdleHint", "-p", "IdleSinceHint"], timeout=10)
+    vals = [v.strip() for v in (p.stdout or "").splitlines() if v.strip()]
+    if p.returncode != 0 or len(vals) < 2 or vals[0] != "yes":
+        return 0
+    try:
+        since = int(vals[1]) / 1_000_000
+    except ValueError:
+        return 0
+    return max(0, int(datetime.now().timestamp() - since))
+
+
+def idle_gate(settings):
+    """能不能现在装。判据和原来那套 shell 一致：
+    离开 ≥ idle_min_seconds，或 1 分钟负载低于 load_quiet，就算系统闲着；
+    负载高于 load_busy 一律不装。"""
+    idle_min = int(settings.get("idle_min_seconds", 300))
+    load_busy = float(settings.get("load_busy", 1.5))
+    load_quiet = float(settings.get("load_quiet", 0.4))
+    load = os.getloadavg()[0]
+    if load > load_busy:
+        return False, f"1 分钟负载 {load:.2f} 高于 {load_busy}"
+    idle = user_idle_seconds()
+    if idle >= idle_min:
+        return True, f"已空闲 {idle // 60} 分钟"
+    if load < load_quiet:
+        return True, f"负载 {load:.2f} 低于 {load_quiet}"
+    return False, f"人在用（空闲 {idle} 秒，负载 {load:.2f}）"
+
+
+def mark_pending(key, version):
+    state = load_state()
+    entry = state.setdefault(key, {})
+    pending = entry.get("pending") or {}
+    if not pending:
+        entry["pending"] = {"version": version,
+                            "since": datetime.now().isoformat(timespec="seconds")}
+    else:
+        pending["version"] = version
+    save_state(state)
+
+
+def pending_days(key):
+    since = (load_state().get(key, {}).get("pending") or {}).get("since")
+    if not since:
+        return 0.0
+    try:
+        return (datetime.now() - datetime.fromisoformat(since)).total_seconds() / 86400
+    except ValueError:
+        return 0.0
+
+
+def clear_pending(key):
+    state = load_state()
+    entry = state.get(key)
+    if entry and entry.pop("pending", None) is not None:
+        save_state(state)
+
+
+def cmd_autoupdate(settings, args):
+    """没人看着也能装：系统闲着就装，忙着先挂起，挂太久就在低负载时强装。"""
+    st = settings.get("settings", {})
+    force_days = float(st.get("pending_force_days", 3))
+    load_busy = float(st.get("load_busy", 1.5))
+
+    did, left, rc = [], [], 0
+    for key, app in collect(settings, args.apps):
+        name = app.get("name", key)
+        if app.get("auto_install", True) is False:
+            log(f"[{name}] 配置了 auto_install = false，不自动装")
+            continue
+        try:
+            info = check_one(key, app)
+        except Exception as e:
+            log(f"[{name}] 检查失败：{e}")
+            rc = 1
+            continue
+        status = info["status"]
+        if status == "已最新" or status.startswith("由系统源管理"):
+            clear_pending(key)
+            continue
+        if status.startswith("出错"):
+            log(f"[{name}] {status}")
+            rc = 1
+            continue
+
+        ok, why = idle_gate(st)
+        if args.force:
+            ok, why = True, "指定了 --force"
+        elif not ok and pending_days(key) >= force_days and os.getloadavg()[0] <= load_busy:
+            ok, why = True, f"挂起已 {pending_days(key):.1f} 天，低负载时强装"
+        if not ok:
+            mark_pending(key, info["latest"])
+            log(f"[{name}] {info['current'] or '未安装'} → {info['latest']}，{why}，挂起等空闲")
+            left.append(name)
+            rc = 10
+            continue
+
+        fname = os.path.basename(info["url"].split("?")[0]) or "package.pkg"
+        log(f"[{name}] {info['current'] or '未安装'} → {info['latest']}（{why}），开始下载")
+        if args.dry_run:
+            log(f"[{name}] dry-run：{info['url']}")
+            continue
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td) / fname
+            if not download(info["url"], dest, app):
+                log(f"[{name}] 下载或自检没通过，本次跳过")
+                rc = 1
+                continue
+            if not install_file(dest, app, allow_pkexec=False):
+                log(f"[{name}] 安装失败：无人值守不弹授权框，要求该用户 sudo -n 可用")
+                rc = 1
+                continue
+        new = installed_version(app) or "?"
+        clear_pending(key)
+        did.append(f"{name} → {new}")
+        log(f"[{name}] 完成，当前版本 {new}")
+
+    if did:
+        notify(f"已自动更新 {len(did)} 个应用", "；".join(did))
+    if left:
+        log(f"待装：{'、'.join(left)}。系统空闲后会自动安装")
+    return rc
 
 
 # ---------- 命令 ----------
@@ -807,6 +954,12 @@ def main():
     p.add_argument("--download-only", action="store_true", help="只下载并自检，不安装")
     p.set_defaults(func=cmd_update)
 
+    p = sub.add_parser("autoupdate", help="无人值守：系统空闲时自动安装更新")
+    p.add_argument("apps", nargs="*")
+    p.add_argument("--force", action="store_true", help="忽略空闲判断，立即安装")
+    p.add_argument("--dry-run", action="store_true", help="只显示会装什么，不下载")
+    p.set_defaults(func=cmd_autoupdate)
+
     p = sub.add_parser("search", help="搜索内置目录和 GitHub")
     p.add_argument("keyword")
     p.add_argument("--json", action="store_true")
@@ -833,10 +986,10 @@ def main():
     if args.config:
         CONFIG = Path(args.config)
     settings = load_config()
-    if args.cmd in ("update", "add") and not shutil.which("aria2c"):
+    if args.cmd in ("update", "add", "autoupdate") and not shutil.which("aria2c"):
         how = "sudo dnf install aria2" if shutil.which("dnf") else "sudo apt install aria2"
         print(f"提示：未安装 aria2c，下载会退化为单线程。{how}", file=sys.stderr)
-    if args.cmd in ("check", "update", "add"):
+    if args.cmd in ("check", "update", "add", "autoupdate"):
         with single_instance():
             sys.exit(args.func(settings, args))
     sys.exit(args.func(settings, args))

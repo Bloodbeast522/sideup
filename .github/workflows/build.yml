@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # 版本号从 git tag 推导，需要完整历史和 tag
 
       - name: 安装打包工具
         run: |

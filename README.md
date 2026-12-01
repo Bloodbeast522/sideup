@@ -13,12 +13,12 @@
 仓库的 [Releases](../../releases) 里有现成的包:
 
 ```
-curl -LO https://github.com/Bloodbeast522/sideup/releases/latest/download/sideup_1.2.3_all.deb
-sudo dpkg -i sideup_1.2.3_all.deb
+curl -LO https://github.com/Bloodbeast522/sideup/releases/latest/download/sideup_1.2.4_all.deb
+sudo dpkg -i sideup_1.2.4_all.deb
 systemctl --user enable --now sideup-check.timer    # 每日自动检查
 ```
 
-Fedora / openSUSE 用 `sideup-1.2.3-1.noarch.rpm`。
+Fedora / openSUSE 用 `sideup-1.2.4-1.noarch.rpm`。
 装完首次运行会从 `/usr/share/sideup/apps.toml` 生成 `~/.config/sideup/apps.toml`。
 
 ## 从源码构建
@@ -190,15 +190,24 @@ journalctl --user -u sideup-check.service -n 20
 
 ## 发版
 
-`build.sh` 里的默认版本号就是包版本。发版三步：
+版本号从 git tag 自动推导，不用手改任何文件：
+
+| 情况 | 推导结果 |
+|---|---|
+| HEAD 正好在 tag `v1.2.4` 上 | `1.2.4` |
+| tag 之后还有 N 个提交 | `1.2.3+N.gabc1234`（开发版） |
+| 不在 git 仓库里（源码压缩包） | `0.0.0` |
+| 想强制指定 | `VER=1.3.0 ./build.sh` |
+
+发版只需两步：
 
 ```
-sed -i 's/^VER=.*/VER="${VER:-1.2.4}"/' build.sh && git commit -am "1.2.4"
 git tag v1.2.4
 git push origin main v1.2.4
 ```
 
 推 tag 后 GitHub Actions 自动构建 deb/rpm、跑冒烟测试、把产物传到对应的 Release。
+日常 push 到 main 也会构建，产出带提交号的开发版包，不进 Releases。
 
 ## 许可
 

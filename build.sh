@@ -3,9 +3,28 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VER="${VER:-1.2.3}"
+VER="${VER:-}"
 REL="${REL:-1}"
 PKGROOT=build/stage
+
+# 版本号优先取环境变量，其次从 git tag 推导：
+#   正好在 tag 上   -> 1.2.3
+#   tag 之后有提交  -> 1.2.3+4.gabc1234（4=距 tag 的提交数）
+#   不在 git 仓库里 -> 0.0.0
+if [ -z "$VER" ]; then
+    if git rev-parse --git-dir >/dev/null 2>&1; then
+        base=$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//') || base=""
+        VER="${base:-0.0.0}"
+        if ! git describe --tags --exact-match >/dev/null 2>&1; then
+            ahead=$(git describe --tags --long 2>/dev/null | sed -nE 's/.*-([0-9]+)-g[0-9a-f]+$/\1/p')
+            head=$(git rev-parse --short HEAD)
+            [ -n "$ahead" ] && VER="${VER}+${ahead}.g${head}"
+        fi
+    else
+        VER=0.0.0
+    fi
+fi
+echo "== 版本 $VER =="
 
 echo "== 清理 =="
 rm -rf build dist

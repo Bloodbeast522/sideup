@@ -1,0 +1,67 @@
+name: Bug 报告
+description: 某个软件检查不到更新、下载失败、装完不生效
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先跑一下这两条，把输出贴进来，能省一半排查时间：
+
+        ```
+        sideup check
+        sideup update <应用名> --dry-run --force
+        ```
+
+  - type: input
+    id: version
+    attributes:
+      label: sideup 版本
+      description: "`dpkg-query -W -f='${Version}' sideup` 的输出"
+      placeholder: 1.2.2
+    validations:
+      required: true
+
+  - type: input
+    id: distro
+    attributes:
+      label: 系统
+      description: 发行版和版本
+      placeholder: Linux Mint 22.3 / Ubuntu 24.04
+    validations:
+      required: true
+
+  - type: dropdown
+    id: source
+    attributes:
+      label: 应用的取版本方式
+      description: apps.toml 里该应用的 source 字段
+      options:
+        - github（GitHub Releases）
+        - page（厂商下载页）
+        - static / 固定地址
+        - 不确定
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: 相关配置
+      description: 把 ~/.config/sideup/apps.toml 里出问题那一节贴上来（别贴 sha256 或签名密钥）
+      render: toml
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望与实际
+      description: 期望检查到哪个版本，实际显示了什么
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 命令输出
+      render: shell
+    validations:
+      required: true

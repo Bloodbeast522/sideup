@@ -1,0 +1,60 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装打包工具
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm dpkg-dev python3
+
+      - name: 语法检查
+        run: |
+          python3 -m py_compile sideup.py sideup-gui.py
+          bash -n build.sh
+          sh -n debian/postinst
+
+      - name: 构建 deb + rpm
+        run: |
+          ./build.sh
+          echo "--- 产物 ---"
+          ls -l dist/
+          echo "--- deb 元数据 ---"
+          dpkg-deb -f dist/*.deb Package Version Architecture Depends
+          echo "--- rpm 元数据 ---"
+          rpm -qip dist/*.rpm | head -12
+
+      - name: 冒烟测试（装包后跑 check）
+        run: |
+          sudo dpkg -i dist/*.deb
+          sideup list
+          sideup check --json > /dev/null || test $? -eq 10
+          systemctl --user start sideup-check.service 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sideup-packages
+          path: dist/*
+
+      - name: 打 tag 时发布到 Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          gh release view "$tag" >/dev/null 2>&1 || \
+            gh release create "$tag" --title "sideup ${tag#v}" --notes "见提交记录"
+          gh release upload "$tag" dist/* --clobber

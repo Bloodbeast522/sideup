@@ -1,0 +1,44 @@
+name: 功能请求 / 新软件适配
+description: 想让 sideup 支持某个软件，或加个新能力
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 类型
+      options:
+        - 适配一个软件（把它加进更新列表）
+        - 改进现有能力
+        - 文档 / 打包问题
+    validations:
+      required: true
+
+  - type: input
+    id: software
+    attributes:
+      label: 软件名与官网
+      description: 适配新软件时必填，最好给出下载页地址
+      placeholder: Obsidian — https://obsidian.md/download
+
+  - type: input
+    id: pkgname
+    attributes:
+      label: deb/rpm 包名
+      description: 装了的话用 `dpkg -l | grep 关键词` 能查出来
+      placeholder: obsidian
+
+  - type: textarea
+    id: why
+    attributes:
+      label: 为什么需要
+      description: 现在手动更新有多麻烦，或者现有能力的哪一点不够用
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 确认
+      options:
+        - label: 这是官网/GitHub 直接发的 deb 或 rpm（不是 flatpak、snap、AppImage）
+        - label: 我搜过 issues，没有重复

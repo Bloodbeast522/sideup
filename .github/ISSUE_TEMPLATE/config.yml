@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用文档
+    url: https://github.com/Bloodbeast522/sideup#readme
+    about: 配置写法、命令说明、已知限制都在 README 里
+  - name: 讨论 / 提问
+    url: https://github.com/Bloodbeast522/sideup/discussions
+    about: 不确定是不是 bug、想问怎么配，去讨论区

@@ -14,7 +14,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: 安装打包工具
         run: |
@@ -39,9 +39,12 @@ jobs:
 
       - name: 冒烟测试（装包后跑 check）
         run: |
-          sudo dpkg -i dist/*.deb
+          sudo apt-get install -y ./dist/sideup_*.deb
           sideup list
-          sideup check --json > /dev/null || test $? -eq 10
+          sideup check --json > /tmp/check.json || rc=$?
+          rc=${rc:-0}
+          cat /tmp/check.json
+          test "$rc" -eq 0 -o "$rc" -eq 10
           systemctl --user start sideup-check.service 2>/dev/null || true
 
       - uses: actions/upload-artifact@v4

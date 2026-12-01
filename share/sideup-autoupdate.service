@@ -1,0 +1,10 @@
+[Unit]
+Description=sideup 无人值守自动更新（系统空闲时安装）
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sideup autoupdate
+# 返回码 10 = 有更新但系统在忙、已挂起，不是失败
+SuccessExitStatus=10
+Nice=10
+IOSchedulingClass=idle

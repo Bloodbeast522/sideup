@@ -40,6 +40,8 @@ done
 install -m644 share/sideup.desktop        "$PKGROOT/usr/share/applications/"
 install -m644 share/sideup-check.service  "$PKGROOT/usr/lib/systemd/user/"
 install -m644 share/sideup-check.timer    "$PKGROOT/usr/lib/systemd/user/"
+install -m644 share/sideup-autoupdate.service "$PKGROOT/usr/lib/systemd/user/"
+install -m644 share/sideup-autoupdate.timer   "$PKGROOT/usr/lib/systemd/user/"
 install -m644 README.md                  "$PKGROOT/usr/share/doc/sideup/"
 install -m644 share/apps.toml.example     "$PKGROOT/usr/share/sideup/apps.toml"
 install -m644 share/apps.toml.example.fedora "$PKGROOT/usr/share/sideup/apps.toml.fedora"

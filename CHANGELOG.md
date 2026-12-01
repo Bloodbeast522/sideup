@@ -1,5 +1,17 @@
 # 变更记录
 
+## 1.4.0
+
+- 新增 `sideup autoupdate`：无人值守安装。系统闲着才装，忙着先挂起，挂太久在低负载时强装
+  - 判据取 `loginctl show-user` 的 IdleHint 和 1 分钟负载，门槛在 `[settings]` 里配：
+    `idle_min_seconds` / `load_busy` / `load_quiet` / `pending_force_days`
+  - 挂起状态记在 `~/.local/state/sideup/state.json`，装成或版本追平后自动清掉
+  - 装完发一条桌面通知；全过程带时间戳输出，`sideup-autoupdate.service` 收进 journal
+  - 无人值守时不弹 `pkexec` 授权框：拿不到 `sudo -n` 就只下载不装，并在日志里说明
+  - 单个应用可加 `auto_install = false` 退出自动安装，仍参与 `check` 通知
+- 新增 `sideup-autoupdate.service` / `sideup-autoupdate.timer`（用户级，每 30 分钟一轮，
+  `Persistent=true`，返回码 10 视为正常）
+
 ## 1.3.0
 
 - 修 rpm 自检：`rpm -K` 遇到未导入签名的包一律返回非 0（厂商包和 GitHub 包几乎都没签名），

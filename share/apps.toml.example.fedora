@@ -16,6 +16,13 @@
 mirrors = ["https://gh-proxy.com/", "https://ghfast.top/", "https://ghproxy.net/"]
 timeout = 25
 
+# 无人值守（sideup autoupdate，由 sideup-autoupdate.timer 每 30 分钟调一次）的空闲门槛。
+# 想改就把下面几行的注释去掉。
+# idle_min_seconds = 300    # 用户离开多久算空闲
+# load_busy = 1.5           # 1 分钟负载高于此值，一律不装
+# load_quiet = 0.4          # 负载低于此值，即使人在也装
+# pending_force_days = 3    # 有更新但一直忙，挂起多少天后在低负载时强装
+
 # 微信：官网只展示三段版本号（4.1.13），rpm 里的 VERSION 是四段（4.1.13.29），
 # 所以版本号只做粗判，另盯一眼安装包本身有没有变（watch_download）。
 [apps.wechat]

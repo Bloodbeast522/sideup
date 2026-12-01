@@ -13,12 +13,12 @@
 仓库的 [Releases](../../releases) 里有现成的包:
 
 ```
-curl -LO https://github.com/Bloodbeast522/sideup/releases/latest/download/sideup_1.2.2_all.deb
-sudo dpkg -i sideup_1.2.2_all.deb
+curl -LO https://github.com/Bloodbeast522/sideup/releases/latest/download/sideup_1.2.3_all.deb
+sudo dpkg -i sideup_1.2.3_all.deb
 systemctl --user enable --now sideup-check.timer    # 每日自动检查
 ```
 
-Fedora / openSUSE 用 `sideup-1.2.2-1.noarch.rpm`。
+Fedora / openSUSE 用 `sideup-1.2.3-1.noarch.rpm`。
 装完首次运行会从 `/usr/share/sideup/apps.toml` 生成 `~/.config/sideup/apps.toml`。
 
 ## 从源码构建
@@ -187,6 +187,18 @@ journalctl --user -u sideup-check.service -n 20
 - `discover` 只认内置目录里的软件,输出为空不等于"全部已纳管"。
 - 没有全网搜索:内置目录 + GitHub + 你粘贴的网址,冷门国产软件的下载页
   抓不到 deb/rpm 时会直接说"没找到",不猜链接。
+
+## 发版
+
+`build.sh` 里的默认版本号就是包版本。发版三步：
+
+```
+sed -i 's/^VER=.*/VER="${VER:-1.2.4}"/' build.sh && git commit -am "1.2.4"
+git tag v1.2.4
+git push origin main v1.2.4
+```
+
+推 tag 后 GitHub Actions 自动构建 deb/rpm、跑冒烟测试、把产物传到对应的 Release。
 
 ## 许可
 

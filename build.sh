@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VER="${VER:-1.2.2}"
+VER="${VER:-1.2.3}"
 REL="${REL:-1}"
 PKGROOT=build/stage
 

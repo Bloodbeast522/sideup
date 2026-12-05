@@ -3,7 +3,7 @@ Version: @VERSION@
 Section: admin
 Priority: optional
 Architecture: all
-Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-3.0, curl, dpkg
+Depends: python3 (>= 3.8), python3-gi, gir1.2-gtk-3.0, curl, dpkg
 Recommends: aria2
 Maintainer: jimwong <jimwong@localhost>
 Installed-Size: 120

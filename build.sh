@@ -45,6 +45,9 @@ install -m644 share/sideup-autoupdate.timer   "$PKGROOT/usr/lib/systemd/user/"
 install -m644 README.md                  "$PKGROOT/usr/share/doc/sideup/"
 install -m644 share/apps.toml.example     "$PKGROOT/usr/share/sideup/apps.toml"
 install -m644 share/apps.toml.example.fedora "$PKGROOT/usr/share/sideup/apps.toml.fedora"
+# 自带 tomli：Python 3.10 及更老（Ubuntu 22.04、麒麟 V10、UOS）没有 tomllib
+mkdir -p "$PKGROOT/usr/share/sideup/vendor"
+cp -r vendor/tomli "$PKGROOT/usr/share/sideup/vendor/"
 
 sed "s/@VERSION@/$VER/" debian/control.in > "$PKGROOT/DEBIAN/control"
 install -m755 debian/postinst "$PKGROOT/DEBIAN/postinst"
@@ -52,7 +55,8 @@ echo "/usr/share/sideup/apps.toml" > "$PKGROOT/DEBIAN/conffiles" || true
 
 echo "== 构建 deb =="
 if command -v dpkg-deb >/dev/null 2>&1; then
-    dpkg-deb --build --root-owner-group "$PKGROOT" "dist/sideup_${VER}_all.deb"
+    # -Zgzip：老 dpkg（麒麟 V10 / UOS 的 1.19）不认 zstd，gzip 才能装
+    dpkg-deb -Zgzip --build --root-owner-group "$PKGROOT" "dist/sideup_${VER}_all.deb"
     dpkg-deb --info "dist/sideup_${VER}_all.deb" 2>/dev/null | head -12 || true
 else
     # rpm 系机器上没有 dpkg-deb：只出 rpm，deb 交给 CI（ubuntu）出

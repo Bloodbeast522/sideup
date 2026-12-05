@@ -17,13 +17,23 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+
+try:
+    import tomllib                                   # Python 3.11+
+except ModuleNotFoundError:                          # 3.10 及更老：Ubuntu 22.04、麒麟 V10、UOS
+    _VENDOR = Path("/usr/share/sideup/vendor")
+    if _VENDOR.is_dir():
+        sys.path.insert(0, str(_VENDOR))
+    try:
+        import tomli as tomllib                       # 包里自带的纯 Python 解析器
+    except ModuleNotFoundError:
+        sys.exit("sideup 需要 Python 3.11+，或系统里有 tomli（pip3 install tomli）")
 
 CONFIG = Path(os.environ.get("SIDEUP_CONFIG", Path.home() / ".config/sideup/apps.toml"))
 STATE_FILE = Path(os.environ.get("SIDEUP_STATE", Path.home() / ".local/state/sideup/state.json"))

@@ -1,5 +1,12 @@
 # 变更记录
 
+## 1.5.1
+
+- 能在老系统上装：`.deb` 改用 **gzip** 压缩（老 dpkg 1.19，如麒麟 V10 / UOS，不认 zstd）
+- Python 降到 **3.8+**：包里自带纯 Python 的 `tomli`，Python < 3.11（没有 `tomllib`）
+  时自动从 `/usr/share/sideup/vendor` 加载，不用联网 pip
+- 依赖声明同步放宽：`python3 (>= 3.8)` / `Requires: python3 >= 3.8`
+
 ## 1.5.0
 
 - 新增 `sideup pkgs`：把「系统软件」纳入同一个工具，一条命令族管官方源与 Flatpak

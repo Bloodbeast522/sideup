@@ -4,7 +4,7 @@ Release:        1
 Summary:        更新官方源之外的 deb/rpm 软件
 License:        MIT
 BuildArch:      noarch
-Requires:       python3 >= 3.11
+Requires:       python3 >= 3.8
 Requires:       curl
 # 图形界面 sideup-gui 直接用 PyGObject；只在 Debian 侧写 Recommends 的话，
 # Fedora 默认不装，一启动就是 ImportError。
@@ -41,6 +41,8 @@ install -m644 %{src}/share/sideup-autoupdate.timer   %{buildroot}/usr/lib/system
 install -m644 %{src}/README.md                       %{buildroot}/usr/share/doc/sideup/
 install -m644 %{src}/share/apps.toml.example         %{buildroot}/usr/share/sideup/apps.toml
 install -m644 %{src}/share/apps.toml.example.fedora  %{buildroot}/usr/share/sideup/apps.toml.fedora
+mkdir -p %{buildroot}/usr/share/sideup/vendor
+cp -r %{src}/vendor/tomli %{buildroot}/usr/share/sideup/vendor/
 
 %post
 for f in sideup sideup-gui sideup-notify wechat-update wps-update joplin-update; do
@@ -65,5 +67,6 @@ fi
 /usr/share/doc/sideup/README.md
 /usr/share/sideup/apps.toml
 /usr/share/sideup/apps.toml.fedora
+/usr/share/sideup/vendor
 
 %changelog

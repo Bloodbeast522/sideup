@@ -387,6 +387,60 @@ def verify_package(path, app):
     return True
 
 
+def run_as_root(cmd, allow_pkexec=True):
+    """按 免密 sudo → pkexec 的顺序提权执行；拿不到权限就打印手动命令并返回 None。"""
+    if os.geteuid() == 0:
+        return run(cmd, timeout=300)
+    if run(["sudo", "-n", "true"]).returncode == 0:
+        return run(["sudo", "-n"] + cmd, timeout=300)
+    if allow_pkexec and shutil.which("pkexec") and os.environ.get("DISPLAY"):
+        return run(["pkexec"] + cmd, timeout=300)
+    print("   需要管理员权限，请手动执行：sudo " + " ".join(cmd))
+    return None
+
+
+def uninstall_package(app, allow_pkexec=True):
+    """把应用定义里那个包真删掉（rpm 走 dnf5/dnf，deb 走 apt-get）。"""
+    mgr = app.get("manager", "dpkg")
+    pkg = app.get("package")
+    if not pkg:
+        print("   应用定义里没有包名，无法卸载", file=sys.stderr)
+        return False
+    if mgr == "rpm":
+        if shutil.which("dnf5"):
+            cmd = ["dnf5", "-y", "remove", pkg]
+        elif shutil.which("dnf"):
+            cmd = ["dnf", "-y", "remove", pkg]
+        else:
+            cmd = ["rpm", "-e", pkg]
+    elif mgr == "dpkg":
+        if not shutil.which("dpkg"):
+            print("   本机没有 dpkg，卸不了 deb", file=sys.stderr)
+            return False
+        cmd = ["apt-get", "-y", "remove", pkg]
+    elif mgr == "flatpak":
+        cmd = ["flatpak", "uninstall", "-y", pkg]
+    else:
+        print(f"   不支持卸载 {mgr}", file=sys.stderr)
+        return False
+    p = run_as_root(cmd, allow_pkexec)
+    return bool(p) and p.returncode == 0
+
+
+def strip_app_section(text, key):
+    """从 apps.toml 文本里整段删掉 [apps.<key>]，不留残行。"""
+    out, skip = [], False
+    for line in text.splitlines(keepends=True):
+        if re.match(rf"^\[apps\.{re.escape(key)}\]\s*$", line):
+            skip = True
+            continue
+        if skip and line.startswith("["):
+            skip = False
+        if not skip:
+            out.append(line)
+    return "".join(out).rstrip("\n") + "\n"
+
+
 def install_file(path, app, allow_pkexec=True):
     mgr = app.get("manager", "dpkg")
     if mgr == "dpkg":
@@ -416,6 +470,253 @@ def install_file(path, app, allow_pkexec=True):
         run(["sudo", "-n", "apt-get", "-y", "-f", "install"], timeout=300)
         r = run(["sudo", "-n"] + cmd, timeout=300)
     return r.returncode == 0
+
+
+# ---------- 系统软件商店后端（官方源 + flatpak，自动认发行版） ----------
+NATIVE_ORDER = (("dnf5", "dnf5"), ("dnf", "dnf"), ("apt-get", "apt"), ("pacman", "pacman"))
+
+
+def native_tool():
+    """本机原生包管理器：dnf5 / dnf / apt / pacman，都没有就 None。"""
+    for tool, name in NATIVE_ORDER:
+        if shutil.which(tool):
+            return name
+    return None
+
+
+def aur_helper():
+    """Arch 上顺带认 AUR 助手（装了就用，没装就只查官方源）。"""
+    for h in ("paru", "yay"):
+        if shutil.which(h):
+            return h
+    return None
+
+
+def has_flatpak():
+    return bool(shutil.which("flatpak"))
+
+
+def _search_native(mgr, kw):
+    out = []
+    if mgr in ("dnf5", "dnf"):
+        p = run([mgr, "-q", "repoquery", "--available", "--arch=x86_64,noarch",
+                 "--queryformat", "%{name}\t%{evr}\t%{summary}\n", f"*{kw}*"], timeout=180)
+        seen = set()
+        for line in p.stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) < 2 or parts[0] in seen:
+                continue
+            seen.add(parts[0])
+            out.append({"name": parts[0], "id": parts[0],
+                        "version": re.sub(r"^\d+:", "", parts[1]),
+                        "summary": parts[2] if len(parts) > 2 else "", "source": "native"})
+    elif mgr == "apt":
+        p = run(["apt-cache", "search", kw], timeout=120)
+        for line in p.stdout.splitlines():
+            name, sep, summary = line.partition(" - ")
+            if name and sep:
+                out.append({"name": name.strip(), "id": name.strip(), "version": "",
+                            "summary": summary.strip(), "source": "native"})
+    elif mgr == "pacman":
+        helper = aur_helper()
+        p = run(([helper] if helper else ["pacman"]) + ["-Ss", kw], timeout=180)
+        for line in p.stdout.splitlines():
+            if line[:1] not in ("", " ") and "/" in line:
+                head = line.split()
+                name = head[0].split("/", 1)[1]
+                out.append({"name": name, "id": name,
+                            "version": head[1] if len(head) > 1 else "",
+                            "summary": "", "source": "native"})
+            elif line.startswith(" ") and out and not out[-1]["summary"]:
+                out[-1]["summary"] = line.strip()
+    return out
+
+
+def _search_flatpak(kw):
+    if not has_flatpak():
+        return []
+    p = run(["flatpak", "search", "--columns=name,application,version,description", kw], timeout=180)
+    rows, seen = [], set()
+    for line in p.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 2 or not parts[1] or parts[1] in seen:
+            continue
+        seen.add(parts[1])
+        rows.append({"name": parts[0], "id": parts[1],
+                     "version": parts[2] if len(parts) > 2 else "",
+                     "summary": parts[3] if len(parts) > 3 else "", "source": "flatpak"})
+    return rows
+
+
+def pkg_search(kw, source="all"):
+    mgr = native_tool()
+    rows = []
+    if source in ("all", "native") and mgr:
+        rows += _search_native(mgr, kw)
+    if source in ("all", "flatpak"):
+        rows += _search_flatpak(kw)
+    low = kw.lower()
+    rows.sort(key=lambda r: (0 if r["name"].lower().startswith(low) else 1,
+                             len(r["name"]), r["name"].lower()))
+    return rows
+
+
+def _installed_native(mgr):
+    out = []
+    if mgr in ("dnf5", "dnf"):
+        p = run(["rpm", "-qa", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{SUMMARY}\n"], timeout=120)
+        for line in p.stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 2:
+                out.append({"name": parts[0], "id": parts[0], "version": parts[1],
+                            "summary": parts[2] if len(parts) > 2 else "", "source": "native"})
+    elif mgr == "apt":
+        p = run(["dpkg-query", "-W", "-f=${Package}\t${Version}\t${binary:Summary}\n"], timeout=120)
+        for line in p.stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 2:
+                out.append({"name": parts[0], "id": parts[0], "version": parts[1],
+                            "summary": parts[2] if len(parts) > 2 else "", "source": "native"})
+    elif mgr == "pacman":
+        p = run(["pacman", "-Q"], timeout=120)
+        for line in p.stdout.splitlines():
+            parts = line.split()
+            if parts:
+                out.append({"name": parts[0], "id": parts[0],
+                            "version": parts[1] if len(parts) > 1 else "",
+                            "summary": "", "source": "native"})
+    return out
+
+
+def _installed_flatpak():
+    if not has_flatpak():
+        return []
+    p = run(["flatpak", "list", "--app", "--columns=application,name,version"], timeout=120)
+    out = []
+    for line in p.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2 and parts[0]:
+            out.append({"name": parts[1], "id": parts[0], "version": parts[2] if len(parts) > 2 else "",
+                        "summary": parts[0], "source": "flatpak"})
+    return out
+
+
+def pkg_installed(source="all"):
+    mgr = native_tool()
+    rows = []
+    if source in ("all", "native") and mgr:
+        rows += _installed_native(mgr)
+    if source in ("all", "flatpak"):
+        rows += _installed_flatpak()
+    rows.sort(key=lambda r: (r["source"], r["name"].lower()))
+    return rows
+
+
+def can_root():
+    return os.geteuid() == 0 or run(["sudo", "-n", "true"]).returncode == 0
+
+
+def _flatpak_cmd(*args):
+    """有 root 就走系统级（对本机所有用户可见），否则退回用户级。"""
+    scope = ["--system"] if can_root() else ["--user"]
+    return ["flatpak", args[0], *scope, *args[1:]]
+
+
+def guess_source(target):
+    """按形状猜来源：org.gnome.Calculator 这种三段以上带点是 flatpak，其余当原生包名。"""
+    if has_flatpak() and re.match(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}$", target):
+        return "flatpak"
+    return "native"
+
+
+def pkg_command(action, target, source):
+    """把动作翻译成一条命令；返回 (cmd, need_root)。"""
+    mgr = native_tool()
+    if source == "native":
+        if mgr in ("dnf5", "dnf"):
+            table = {"install": [mgr, "-y", "install"], "remove": [mgr, "-y", "remove"],
+                     "update": [mgr, "-y", "upgrade"], "refresh": [mgr, "-y", "makecache"]}
+            return table[action] + ([target] if action in ("install", "remove") else []), True
+        if mgr == "apt":
+            table = {"install": ["apt-get", "-y", "install"], "remove": ["apt-get", "-y", "remove"],
+                     "update": ["apt-get", "-y", "upgrade"], "refresh": ["apt-get", "update"]}
+            return table[action] + ([target] if action in ("install", "remove") else []), True
+        if mgr == "pacman":
+            helper = aur_helper()
+            if action == "install" and helper:
+                return [helper, "-S", "--noconfirm", target], True
+            table = {"install": ["pacman", "-S", "--noconfirm"], "remove": ["pacman", "-Rns", "--noconfirm"],
+                     "update": ["pacman", "-Syu", "--noconfirm"], "refresh": ["pacman", "-Sy"]}
+            return table[action] + ([target] if action in ("install", "remove") else []), True
+        raise RuntimeError("本机没有可用的原生包管理器")
+    if source == "flatpak":
+        if not has_flatpak():
+            raise RuntimeError("本机没有 flatpak")
+        if action == "install":
+            return _flatpak_cmd("install", "-y", "--noninteractive", "flathub", target), can_root()
+        if action == "remove":
+            return _flatpak_cmd("uninstall", "-y", "--noninteractive", target), can_root()
+        if action == "update":
+            return _flatpak_cmd("update", "-y", "--noninteractive"), can_root()
+        if action == "refresh":
+            return _flatpak_cmd("update", "--appstream"), can_root()
+    raise RuntimeError(f"不支持 {source}/{action}")
+
+
+def cmd_pkgs(settings, args):
+    """系统软件：search / installed / install / remove / update / refresh。"""
+    act, target, src = args.action, args.target, args.source
+    if act == "search":
+        if not target:
+            print("要搜什么？sideup pkgs search <关键词>", file=sys.stderr)
+            return 2
+        rows = pkg_search(target, src)
+        if args.json:
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
+        else:
+            for r in rows:
+                print(f"{r['name']:<40} {r['version']:<22} {r['source']:<8} {r['summary']}")
+            print(f"共 {len(rows)} 条（后端：{native_tool() or '无原生'} / "
+                  f"{'flatpak' if has_flatpak() else '无 flatpak'}）", file=sys.stderr)
+        return 0
+    if act == "installed":
+        rows = pkg_installed(src)
+        if args.json:
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
+        else:
+            for r in rows:
+                print(f"{r['name']:<40} {r['version']:<24} {r['source']}")
+            print(f"共 {len(rows)} 项", file=sys.stderr)
+        return 0
+
+    if act in ("install", "remove") and src == "all":
+        if not target:
+            print(f"{act} 要给个软件名或 flatpak 应用 ID", file=sys.stderr)
+            return 2
+        src = guess_source(target)
+    sources = [src] if src in ("native", "flatpak") else \
+        [s for s in ("native", "flatpak") if s == "native" or has_flatpak()]
+    rc = 0
+    for s in sources:
+        try:
+            cmd, need_root = pkg_command(act, target, s)
+        except RuntimeError as e:
+            print(f"  跳过 {s}：{e}", file=sys.stderr)
+            rc = 1
+            continue
+        if args.dry_run:
+            print(f"  会执行：{'sudo ' if need_root else ''}{' '.join(cmd)}")
+            continue
+        print(f"── {s}：{' '.join(cmd)}")
+        p = run_as_root(cmd) if need_root else run(cmd, timeout=1800)
+        if p is None:
+            return 1
+        out = ((p.stdout or "") + (p.stderr or "")).strip()
+        if out:
+            print(out)
+        if p.returncode != 0:
+            rc = p.returncode
+    return rc
 
 
 # ---------- 无人值守 ----------
@@ -919,6 +1220,35 @@ def write_app(key, entry):
         f.write("\n".join(lines) + "\n")
 
 
+def cmd_remove(settings, args):
+    """取消管理（默认）/ 连软件包一起卸载（--purge）。"""
+    apps = settings.get("apps", {})
+    key = args.key
+    if key not in apps:
+        hits = [k for k, v in apps.items() if key in (v.get("name"), v.get("package"))]
+        if len(hits) != 1:
+            print(f"配置里没有 {key}" + (f"，匹配到多个：{', '.join(hits)}" if hits else ""),
+                  file=sys.stderr)
+            return 1
+        key = hits[0]
+    app = apps[key]
+    label = app.get("name") or app.get("package") or key
+    if not args.yes:
+        act = "移除并卸载软件包" if args.purge else "从管理里移除（软件保留）"
+        if input(f"{act}：{label}？[y/N] ").strip().lower() not in ("y", "yes"):
+            print("已取消")
+            return 1
+    CONFIG.write_text(strip_app_section(CONFIG.read_text(encoding="utf-8"), key), encoding="utf-8")
+    print(f"已从管理里移除：{label}（配置键 {key}）")
+    if args.purge:
+        if uninstall_package(app):
+            print("已卸载软件包")
+        else:
+            print("软件包没卸掉，见上面的输出", file=sys.stderr)
+            return 1
+    return 0
+
+
 def cmd_add(settings, args):
     url = args.url.strip()
     try:
@@ -1035,6 +1365,20 @@ def main():
     p.add_argument("--force", action="store_true", help="忽略空闲判断，立即安装")
     p.add_argument("--dry-run", action="store_true", help="只显示会装什么，不下载")
     p.set_defaults(func=cmd_autoupdate)
+
+    p = sub.add_parser("pkgs", help="系统软件：官方源 + flatpak 的搜索/安装/卸载/更新")
+    p.add_argument("action", choices=["search", "installed", "install", "remove", "update", "refresh"])
+    p.add_argument("target", nargs="?")
+    p.add_argument("--source", default="all", choices=["all", "native", "flatpak"])
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--dry-run", action="store_true", help="只打印要执行的命令")
+    p.set_defaults(func=cmd_pkgs)
+
+    p = sub.add_parser("remove", help="从管理里移除应用（--purge 连软件包一起卸）")
+    p.add_argument("key", help="配置键、应用名或包名")
+    p.add_argument("--purge", action="store_true", help="同时卸载已安装的软件包")
+    p.add_argument("--yes", action="store_true", help="不询问")
+    p.set_defaults(func=cmd_remove)
 
     p = sub.add_parser("search", help="搜索内置目录和 GitHub")
     p.add_argument("keyword")

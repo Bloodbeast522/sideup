@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=sideup 更新器
-Name[en]=sideup Updater
-Comment=更新官方源之外的 deb/rpm 软件
-Comment[en]=Update deb/rpm packages outside apt repos
+Name=sideup 软件中心
+Name[en]=sideup Software Center
+Comment=管理非仓库 deb/rpm、系统软件与 Flatpak
+Comment[en]=Non-repo deb/rpm, native packages and Flatpak in one place
 Exec=sideup-gui
-Icon=system-software-update
+Icon=system-software-install
 Terminal=false
 Categories=System;PackageManager;
-Keywords=update;upgrade;deb;rpm;
+Keywords=update;upgrade;install;remove;deb;rpm;flatpak;software;store;
 StartupNotify=true

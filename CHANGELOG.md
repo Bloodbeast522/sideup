@@ -1,5 +1,24 @@
 # 变更记录
 
+## 1.5.0
+
+- 新增 `sideup pkgs`：把「系统软件」纳入同一个工具，一条命令族管官方源与 Flatpak
+  - `pkgs search <关键词>` / `pkgs installed` / `pkgs install` / `pkgs remove` /
+    `pkgs update` / `pkgs refresh`，`--json` 供界面消费，`--dry-run` 只打印命令
+  - 后端自动认发行版：`dnf5`/`dnf`（rpm 系）、`apt-get`/`apt-cache`/`dpkg-query`（deb 系）、
+    `pacman`（Arch，装了 `paru`/`yay` 时搜索和安装会连 AUR）
+  - Flatpak 有 root 走系统级、没有就退回用户级，不再需要单独一条命令
+  - `install`/`remove` 不给 `--source` 时按形状判：`org.gnome.Calculator` 这类三段以上带点
+    的当 flatpak，其余当原生包名
+  - 提权顺序：免密 `sudo -n` → `pkexec` 图形授权 → 打印手动命令
+- sideup-gui 变成三页的软件中心（原「更新器」）：
+  - 「我的应用」：sideup 管的非仓库包，新增**卸载**（只取消管理 / 连包一起卸）
+  - 「系统软件」：官方源 + Flatpak 搜索、安装、卸载、**刷新列表**（元数据）
+  - 「已安装」：原生包与 flatpak 列表、过滤、卸载、一键更新全部
+  - 系统关键包（glibc/systemd/kernel/plasma 等）在界面里拒绝卸载，只提示走命令行
+  - 界面不再直接调 dnf5/flatpak，全部经 `sideup pkgs`，跨发行版只维护一套逻辑
+- 新增 `sideup remove <键|名称|包名>`：从 apps.toml 里整段移除定义，`--purge` 连包卸载
+
 ## 1.4.2
 
 - 修 `sideup add` 在 rpm 机器上把包选成 `.deb`：GitHub 资产排序以前写死「.deb 优先」，

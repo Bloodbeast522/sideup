@@ -1,28 +1,31 @@
-# sideup — 官方源之外的软件更新器
+# sideup — 一个精简的全能软件中心
 
-商店(apt/flatpak)管不到的 deb/rpm,用它统一查版本、下载、自检、安装。
+官方源之外的 deb/rpm 自动更新 + 系统软件（dnf5/apt/pacman + Flatpak）搜索安装卸载，
+一套东西取代 Discover / GNOME Software，还不用背 PackageKit 那套重量级中间层。
 
 装微信、WPS、Joplin 这类"只在自己官网/GitHub Releases 发安装包"的软件,
 隔几个月就得手动去官网看一眼有没有新版、再下载、再双击安装。sideup 把这件事
 变成一条命令:每个软件一行配置,定时检查、下载前测速、装之前自检。
 
 纯 Python 标准库 + GTK3 图形界面,单文件引擎,无第三方依赖。
+本机是哪个发行版它自己认：rpm 系走 `dnf5`/`dnf`，deb 系走 `apt`，Arch 走 `pacman`
+（装了 `paru`/`yay` 顺带连 AUR），Flatpak 始终可用。
 
 ## 安装
 
 仓库的 [Releases](../../releases) 里有现成的包:
 
 ```
-curl -LO https://github.com/Bloodbeast522/sideup/releases/latest/download/sideup_1.2.4_all.deb
-sudo dpkg -i sideup_1.2.4_all.deb
+curl -LO https://github.com/Bloodbeast522/sideup/releases/latest/download/sideup_1.5.0_all.deb
+sudo dpkg -i sideup_1.5.0_all.deb
 systemctl --user enable --now sideup-check.timer    # 每日自动检查
 ```
 
-Fedora / openSUSE 用 `sideup-1.2.4-1.noarch.rpm`：
+Fedora / openSUSE 用 `sideup-1.5.0-1.noarch.rpm`：
 
 ```
-curl -LO https://github.com/Bloodbeast522/sideup/releases/latest/download/sideup-1.2.4-1.noarch.rpm
-sudo dnf install ./sideup-1.2.4-1.noarch.rpm
+curl -LO https://github.com/Bloodbeast522/sideup/releases/latest/download/sideup-1.5.0-1.noarch.rpm
+sudo dnf install ./sideup-1.5.0-1.noarch.rpm
 systemctl --user enable --now sideup-check.timer    # 每日自动检查
 ```
 
@@ -66,7 +69,37 @@ sideup search chrome          内置目录 + GitHub 一起搜
 sideup discover               列出已安装但还没纳入管理的软件
 sideup add https://github.com/owner/repo --install
 sideup add https://linux.weixin.qq.com/ --package wechat --install
+sideup remove joplin                       从管理里移除(软件保留)
+sideup remove joplin --purge --yes         移除并卸载软件包
 ```
+
+## 系统软件（官方源 + Flatpak）
+
+`sideup pkgs` 管的是普通软件：装、卸、搜、刷新，跟 sideup 自己管的非仓库包互不干扰。
+
+```
+sideup pkgs search gimp              搜原生源 + Flathub
+sideup pkgs search gimp --source native    只搜原生源(apt/dnf/pacman)
+sideup pkgs installed                已装列表(原生 + flatpak)
+sideup pkgs install gimp             装包名就是原生包
+sideup pkgs install org.gnome.Calculator   三段以上带点 → 自动当 flatpak ID
+sideup pkgs remove gimp
+sideup pkgs update                   一键更新:原生包管理器 + flatpak
+sideup pkgs refresh                  刷新元数据(相当于 apt update / makecache / -Sy)
+sideup pkgs install foo --dry-run    只打印会执行的命令
+```
+
+后端自动选择，不用配置：
+
+| 本机 | 搜索 | 安装 | 卸载 | 全量更新 | 刷新 |
+|---|---|---|---|---|---|
+| Fedora 等 | `dnf5 repoquery` | `dnf5 install` | `dnf5 remove` | `dnf5 upgrade` | `dnf5 makecache` |
+| Debian/Ubuntu | `apt-cache search` | `apt-get install` | `apt-get remove` | `apt-get upgrade` | `apt-get update` |
+| Arch | `pacman -Ss`（有 paru/yay 含 AUR） | `pacman -S` / `paru -S` | `pacman -Rns` | `pacman -Syu` | `pacman -Sy` |
+| 任意 | `flatpak search` | `flatpak install` | `flatpak uninstall` | `flatpak update` | `flatpak update --appstream` |
+
+`--json` 输出机器可读结果，图形界面就用它。提权顺序：免密 `sudo -n` → `pkexec` 图形授权 →
+打印手动命令，不会静默失败。
 
 非交互环境(脚本、CI、agent)里跑 `sideup update` 要带 `--yes`,
 否则会在确认提示处等输入。
@@ -175,10 +208,17 @@ mirrors = ["https://gh-proxy.com/", "https://ghfast.top/", "https://ghproxy.net/
 
 确实想管，在该应用节里加 `skip_apt_managed = false`。
 
-## 图形界面
+## 图形界面（软件中心）
 
-`sideup-gui`(应用菜单里搜“sideup 更新器”)。GTK3 + PyGObject,启动即自动检查,
-表格里列出全部应用和版本,双击一行看详情;耗时操作在线程里跑,界面不卡。
+`sideup-gui`(菜单里搜“sideup 软件中心”)，GTK3 + PyGObject，三页：
+
+- **我的应用** — sideup 管的非仓库包：检查更新、更新、添加、**卸载**（只取消管理 / 连包一起卸）
+- **系统软件** — 原生源 + Flathub 搜索、安装、卸载、**刷新列表**
+- **已安装** — 原生包与 flatpak 全量列表、过滤、卸载、**一键更新全部**
+
+所有包操作都由 `sideup pkgs` 落地，界面本身不拼命令，所以换到 Arch/Debian 上界面不用改。
+系统关键包（glibc、systemd、kernel、plasma 等）在界面里直接拒绝卸载，只提示去命令行。
+耗时操作在线程里跑，界面不卡；下载/安装输出实时流到下方日志。
 
 ## 定时检查
 
@@ -238,8 +278,11 @@ sideup autoupdate --dry-run
 
 ## 已知限制
 
-- 只覆盖 deb/rpm。flatpak 装的软件交给 `flatpak update`,sideup 不插手
-  (同一个软件同时装 deb 和 flatpak 会变成两份副本)。
+- 系统软件只做「搜索/装/卸/刷新/全量更新」，不做封面图、评分、分类浏览（那是 AppStream
+  的活，Discover 干得更好，需要时留着它）。
+- Fedora 上不能直接装 `.deb`：本机没有 dpkg，debian 系的 deb 通道才有意义；跨发行版指的是
+  「在哪个系统上就用那个系统自己的包管理器」，不是「一套包通吃所有系统」。
+- sideup 自己管的非仓库包与 flatpak 装的同一个软件仍会变成两份副本，按需二选一。
 - `discover` 只认内置目录里的软件,输出为空不等于"全部已纳管"。
 - 没有全网搜索:内置目录 + GitHub + 你粘贴的网址,冷门国产软件的下载页
   抓不到 deb/rpm 时会直接说"没找到",不猜链接。

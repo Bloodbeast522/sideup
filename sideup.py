@@ -39,6 +39,24 @@ def run(cmd, timeout=120, check=False):
     return p
 
 
+def host_pkg_type():
+    """本机优先的包类型：rpm 系返回 rpm，其余返回 deb。
+
+    以前按扩展名排资产时写死 .deb 优先，rpm 机器上 add 会把包选成 deb，
+    再撞上没有 dpkg-deb 直接抛栈。
+    """
+    try:
+        osr = Path("/etc/os-release").read_text(encoding="utf-8", errors="ignore").lower()
+    except OSError:
+        osr = ""
+    ids = " ".join(re.findall(r"^(?:id|id_like)=.*$", osr, re.M))
+    if any(k in ids for k in ("rhel", "fedora", "centos", "suse", "rocky", "almalinux", "openeuler")):
+        return "rpm"
+    if shutil.which("dnf") or shutil.which("zypper") or shutil.which("microdnf"):
+        return "rpm"
+    return "deb"
+
+
 def http_get(url, timeout=25, headers=None):
     req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -125,11 +143,16 @@ def installed_version(app):
     if not pkg:
         return None
     if mgr == "dpkg":
+        if not shutil.which("dpkg-query"):
+            return None
         p = run(["dpkg-query", "-W", "-f=${Version}", pkg])
-        return p.stdout.strip() or None
+        # 未安装时 dpkg-query 也可能把提示写进 stdout，只看返回码
+        return (p.stdout.strip() or None) if p.returncode == 0 else None
     if mgr == "rpm":
         p = run(["rpm", "-q", "--qf", "%{VERSION}", pkg])
-        return p.stdout.strip() or None
+        # Fedora 的 rpm 把"未安装软件包 xxx"写到 stdout 而不是 stderr，
+        # 只按输出判断会把它当成已装版本，于是永远不装
+        return (p.stdout.strip() or None) if p.returncode == 0 else None
     if mgr == "flatpak":
         p = run(["flatpak", "list", "--app", "--columns=application,version"])
         for line in p.stdout.splitlines():
@@ -337,9 +360,17 @@ def verify_package(path, app):
     if not path.exists() or path.stat().st_size < 1024:
         return False
     kind = app.get("type", "deb")
+    tool = "dpkg-deb" if kind == "deb" else "rpm"
+    if not shutil.which(tool):
+        # rpm 系机器上没有 dpkg-deb，这里要给人话，不能让 subprocess 抛栈
+        print(f"   本机没有 {tool}，校验不了 {kind} 包；{host_pkg_type()} 系请选对应的包")
+        return False
     if kind == "deb":
-        proc = subprocess.run(["dpkg-deb", "--fsys-tarfile", str(path)],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
+        try:
+            proc = subprocess.run(["dpkg-deb", "--fsys-tarfile", str(path)],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
+        except OSError:
+            return False
         if proc.returncode != 0:
             return False
     elif kind == "rpm":
@@ -359,6 +390,9 @@ def verify_package(path, app):
 def install_file(path, app, allow_pkexec=True):
     mgr = app.get("manager", "dpkg")
     if mgr == "dpkg":
+        if not shutil.which("dpkg"):
+            print("   本机没有 dpkg，装不了 deb；rpm 系发行版请选 rpm 资产")
+            return False
         cmd = ["dpkg", "-i", str(path)]
     elif mgr == "rpm":
         # dnf 会做依赖解析、事务回滚，也能顺带走仓库补依赖；没有 dnf 才退回 rpm -Uvh
@@ -780,13 +814,19 @@ def find_deb_links(page_url):
         if u not in seen:
             seen.add(u)
             out.append(u)
-    out.sort(key=lambda u: (0 if re.search(r"(amd64|x86_64)", u) else 1, len(u)))
+    pref = host_pkg_type()
+    out.sort(key=lambda u: (0 if re.search(r"(amd64|x86_64)", u) else 1,
+                            0 if u.split("?")[0].endswith("." + pref) else 1,
+                            len(u)))
     return out
 
 
 def guess_from_filename(url):
     name = os.path.basename(url.split("?")[0])
-    m = re.match(r"(.+?)_([0-9][^_/]*?)_(amd64|arm64|i386|all|noarch)\.(deb|rpm)$", name)
+    # 两种命名都认：wechat_4.1.13_amd64.deb（下划线）和
+    # MusicFree-1.0.0-linux-amd64.rpm（连字符 + linux- 段，Electron 应用常见）
+    m = re.match(r"(.+?)[_-]([0-9][^_/]*?)[_-](?:linux[_-])?"
+                 r"(amd64|x86_64|arm64|aarch64|i386|all|noarch)\.(deb|rpm)$", name)
     if m:
         return m.group(1).lower(), m.group(2), m.group(4)
     return None, None, ("rpm" if name.endswith(".rpm") else "deb")
@@ -810,9 +850,15 @@ def build_entry(url, name=None, pick=0):
         assets = [a for a in data.get("assets", []) if a["name"].endswith((".deb", ".rpm"))]
         if not assets:
             raise RuntimeError("该仓库最新版没有 deb/rpm 资产")
+        pref = host_pkg_type()
         assets.sort(key=lambda a: (0 if re.search(r"(amd64|x86_64)", a["name"]) else 1,
-                                   0 if a["name"].endswith(".deb") else 1))
+                                   0 if a["name"].endswith("." + pref) else 1))
         asset = assets[pick] if pick < len(assets) else assets[0]
+        if not asset["name"].endswith("." + pref):
+            print(f"  提示：本机是 {pref} 系，这个仓库也有 {pref} 包；"
+                  f"--pick {pick} 选到的是 {asset['name'].split('.')[-1]}", file=sys.stderr)
+            for i, a in enumerate(assets):
+                print(f"    [{i}] {a['name']}", file=sys.stderr)
         ver = tag[1:] if tag.startswith("v") else tag
         pkg, v2, kind = guess_from_filename(asset["browser_download_url"])
         pkg = pkg or repo.split("/")[-1]
@@ -881,9 +927,22 @@ def cmd_add(settings, args):
         print(f"添加失败：{e}", file=sys.stderr)
         return 1
 
+    # 本机没有对应工具就别写进配置：deb 规则在 rpm 机器上查版本、自检、安装全废
+    need = "dpkg-deb" if entry["type"] == "deb" else "rpm"
+    if not shutil.which(need):
+        print(f"添加失败：本机是 {host_pkg_type()} 系，没有 {need}，"
+              f"既装不了也查不了 {entry['type']} 包", file=sys.stderr)
+        print("换个类型的安装包再加：按上面候选的序号用 --pick N 选", file=sys.stderr)
+        return 1
+
     td_ctx = None
     dest = None
     if args.install:
+        st = settings.get("settings", {})
+        mirrors = st.get("mirrors")
+        if not mirrors and st.get("mirror"):
+            mirrors = [st["mirror"]]
+        entry.setdefault("mirrors", mirrors or [])
         td_ctx = tempfile.TemporaryDirectory()
         dest = Path(td_ctx.name) / (os.path.basename(target.split("?")[0]) or "package.deb")
         print(f"  下载中：{target}")
@@ -892,21 +951,32 @@ def cmd_add(settings, args):
             td_ctx.cleanup()
             return 1
 
-    # 文件名里读不出包名时（如微信的 WeChatLinux_x86_64.deb），从包里读
-    if entry["package"] == "unknown":
-        pkg = args.package
-        if not pkg and dest:
-            if str(dest).endswith(".deb"):
-                pkg = run(["dpkg-deb", "-f", str(dest), "Package"]).stdout.strip()
-            else:
-                pkg = run(["rpm", "-qp", "--qf", "%{NAME}", str(dest)]).stdout.strip()
-        if not pkg:
-            print("无法确定包名：用 --package 指定，或加 --install 让程序下载后识别", file=sys.stderr)
-            if td_ctx:
-                td_ctx.cleanup()
-            return 1
+    # 下载下来的包最有发言权：文件名可能只写产品名（MusicFree、WeChatLinux），
+    # 一律从包里读真实包名，避免 sideup 拿错名字去 rpm -q 而永远"未安装"。
+    pkg = args.package
+    if not pkg and dest:
+        if str(dest).endswith(".deb") and shutil.which("dpkg-deb"):
+            pkg = run(["dpkg-deb", "-f", str(dest), "Package"]).stdout.strip()
+        elif str(dest).endswith(".rpm") and shutil.which("rpm"):
+            r = run(["rpm", "-qp", "--qf", "%{NAME}", str(dest)])
+            pkg = r.stdout.strip() if r.returncode == 0 else ""
+    if pkg:
         entry["package"] = pkg
-        entry["name"] = args.name or pkg
+        if not args.name:
+            entry["name"] = pkg
+    elif entry["package"] == "unknown":
+        print("无法确定包名：用 --package 指定，或加 --install 让程序下载后识别", file=sys.stderr)
+        if td_ctx:
+            td_ctx.cleanup()
+        return 1
+
+    if args.dry_run:
+        print(json.dumps(entry, ensure_ascii=False, indent=2))
+        print(f"  下载：{target}")
+        print("（--dry-run：没写配置，也没安装）")
+        if td_ctx:
+            td_ctx.cleanup()
+        return 0
 
     key = re.sub(r"[^a-z0-9]+", "_", entry["package"].lower()).strip("_") or "app"
     if key in settings.get("apps", {}) and not args.force:
@@ -919,6 +989,9 @@ def cmd_add(settings, args):
     print(f"已添加：{entry['name']}（配置键 {key}）")
     print(f"  包名：{entry['package']}　来源：{entry['source']}")
     print(f"  下载：{target}")
+    if not args.install and not installed_version(entry):
+        print(f"  注意：本机查不到包名 {entry['package']}；若实际包名不同，"
+              f"用 --install 从包里读，或 --package 指定后加 --force 重加")
 
     if args.install and dest:
         app = dict(entry)

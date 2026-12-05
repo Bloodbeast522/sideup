@@ -51,8 +51,13 @@ install -m755 debian/postinst "$PKGROOT/DEBIAN/postinst"
 echo "/usr/share/sideup/apps.toml" > "$PKGROOT/DEBIAN/conffiles" || true
 
 echo "== 构建 deb =="
-dpkg-deb --build --root-owner-group "$PKGROOT" "dist/sideup_${VER}_all.deb"
-dpkg-deb --info "dist/sideup_${VER}_all.deb" 2>/dev/null | head -12 || true
+if command -v dpkg-deb >/dev/null 2>&1; then
+    dpkg-deb --build --root-owner-group "$PKGROOT" "dist/sideup_${VER}_all.deb"
+    dpkg-deb --info "dist/sideup_${VER}_all.deb" 2>/dev/null | head -12 || true
+else
+    # rpm 系机器上没有 dpkg-deb：只出 rpm，deb 交给 CI（ubuntu）出
+    echo "跳过 deb：未安装 dpkg-deb（rpm 系机器正常，deb 由 CI 构建）"
+fi
 
 if command -v rpmbuild >/dev/null 2>&1; then
     echo "== 构建 rpm =="

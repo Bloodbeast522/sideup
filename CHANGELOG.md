@@ -1,5 +1,25 @@
 # 变更记录
 
+## 1.4.2
+
+- 修 `sideup add` 在 rpm 机器上把包选成 `.deb`：GitHub 资产排序以前写死「.deb 优先」，
+  同一仓库同时发 deb 和 rpm 时，Fedora 上会下载 deb，随后撞上没有 `dpkg-deb` 直接抛
+  `FileNotFoundError` 栈。现在按本机包类型排序（rpm 系优先 rpm），选中的类型和本机不同
+  会列出全部资产和 `--pick` 序号
+- 缺工具时给人话：`verify_package` / `install_file` 在没 `dpkg-deb` / `dpkg` 的机器上
+  直接说明「校不了/装不了 deb」并返回失败，不再把 Python 栈打给用户
+- `add --install` 的下载接上 `[settings] mirrors`：以前只把下载地址给 `download()`，
+  没带镜像，国内直连 `github.com` 必然超时，加 `--install` 永远显示「下载失败」
+- 文件名解析兼容连字符和 `linux-` 段：`MusicFree-1.0.0-linux-amd64.rpm` 这类
+  Electron 风格命名也能认出包名/版本/架构，不再一律回落成 `unknown`
+- `add` 下载后一律从包里读真实包名（`rpm -qp` / `dpkg-deb -f`），文件名只是产品名时
+  不会拿错包名去查版本；写入后若本机查不到该包名会提示用 `--package` 纠正
+- `add --dry-run` 真的只预览：以前这参数根本没被读，加不加都会写配置
+- 修 `installed_version` 把 rpm 的「未安装软件包 xxx」当成版本号：Fedora 的 `rpm -q`
+  把这句提示写到 stdout，非空就被当成已装版本，未安装的应用于是永远判成「已是最新」
+  而不去装。现在按返回码判断（dpkg 同理）
+- `build.sh` 在没有 `dpkg-deb` 的机器上只构建 rpm（deb 由 CI 出），Fedora 上可直接打包
+
 ## 1.4.0
 
 - 新增 `sideup autoupdate`：无人值守安装。系统闲着才装，忙着先挂起，挂太久在低负载时强装

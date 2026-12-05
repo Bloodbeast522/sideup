@@ -38,6 +38,10 @@ for w in wechat-update wps-update joplin-update; do
     install -m755 "wrappers/$w" "$PKGROOT/usr/bin/$w"
 done
 install -m644 share/sideup.desktop        "$PKGROOT/usr/share/applications/"
+for s in 512x512 256x256 128x128 64x64 48x48; do
+    install -d "$PKGROOT/usr/share/icons/hicolor/$s/apps"
+    install -m644 "share/icons/hicolor/$s/apps/sideup.png" "$PKGROOT/usr/share/icons/hicolor/$s/apps/"
+done
 install -m644 share/sideup-check.service  "$PKGROOT/usr/lib/systemd/user/"
 install -m644 share/sideup-check.timer    "$PKGROOT/usr/lib/systemd/user/"
 install -m644 share/sideup-autoupdate.service "$PKGROOT/usr/lib/systemd/user/"

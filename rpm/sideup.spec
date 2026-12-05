@@ -34,6 +34,10 @@ install -m755 %{src}/wrappers/wechat-update %{buildroot}/usr/bin/wechat-update
 install -m755 %{src}/wrappers/wps-update    %{buildroot}/usr/bin/wps-update
 install -m755 %{src}/wrappers/joplin-update %{buildroot}/usr/bin/joplin-update
 install -m644 %{src}/share/sideup.desktop            %{buildroot}/usr/share/applications/
+for s in 512x512 256x256 128x128 64x64 48x48; do
+    mkdir -p %{buildroot}/usr/share/icons/hicolor/$s/apps
+    install -m644 %{src}/share/icons/hicolor/$s/apps/sideup.png %{buildroot}/usr/share/icons/hicolor/$s/apps/
+done
 install -m644 %{src}/share/sideup-check.service      %{buildroot}/usr/lib/systemd/user/
 install -m644 %{src}/share/sideup-check.timer        %{buildroot}/usr/lib/systemd/user/
 install -m644 %{src}/share/sideup-autoupdate.service %{buildroot}/usr/lib/systemd/user/
@@ -60,6 +64,7 @@ fi
 /usr/bin/wps-update
 /usr/bin/joplin-update
 /usr/share/applications/sideup.desktop
+/usr/share/icons/hicolor/*/apps/sideup.png
 /usr/lib/systemd/user/sideup-check.service
 /usr/lib/systemd/user/sideup-check.timer
 /usr/lib/systemd/user/sideup-autoupdate.service
